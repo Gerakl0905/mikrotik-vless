@@ -1,0 +1,81 @@
+name: release
+
+# По тегу vX.Y.Z собирает образы (лёгкий и полный × arm64, arm, amd64) и выкладывает их вместе со скриптами
+# установки в ветку `dist`. Роутер качает оттуда с raw.githubusercontent.com (ссылки-перенаправления
+# релизов GitHub RouterOS не разбирает). Ветка dist служебная: каждый выпуск пересоздаётся одним коммитом,
+# в ней остаётся только текущая версия и предыдущая (для отката).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flavor: [lite, full]
+        arch: [arm64, arm, amd64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: platform and file name
+        run: |
+          case "${{ matrix.arch }}" in
+            arm64) P=linux/arm64 ;; arm) P=linux/arm/v7 ;; amd64) P=linux/amd64 ;; esac
+          N="${{ matrix.arch }}"; [ "${{ matrix.flavor }}" = full ] && N="full-$N"
+          echo "PLATFORM=$P" >> "$GITHUB_ENV"; echo "NAME=mikrotik-vless-$N" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ env.PLATFORM }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            FLAVOR=${{ matrix.flavor }}
+          tags: mikrotik-vless:${{ github.ref_name }}
+          outputs: type=docker,dest=${{ env.NAME }}.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar
+          retention-days: 1
+
+  publish:
+    needs: image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          path: new
+          merge-multiple: true
+      - name: assemble dist
+        run: |
+          set -e
+          BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/dist"
+          mkdir out prev
+          # предыдущая версия: текущее содержимое dist (если есть) становится -prev
+          if git -C src ls-remote --exit-code --heads origin dist >/dev/null 2>&1; then
+            git clone -q --depth 1 -b dist "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" old
+            for f in old/mikrotik-vless-*.tar; do
+              case "$f" in *-prev.tar) ;; *) cp "$f" "prev/$(basename "$f" .tar)-prev.tar" ;; esac
+            done
+          else
+            for f in new/mikrotik-vless-*.tar; do cp "$f" "prev/$(basename "$f" .tar)-prev.tar"; done
+          fi
+          cp new/*.tar prev/*.tar out/
+          for f in install update rollback; do sed "s|__ZR_BASE__|${BASE}|" "src/routeros/$f.rsc" > "out/$f.rsc"; done
+          echo "${GITHUB_REF_NAME}" > out/VERSION
+          (cd out && sha256sum mikrotik-vless-*.tar > SHA256SUMS)
+          ls -l out
+      - name: publish to dist
+        working-directory: out
+        run: |
+          git init -q -b dist
+          git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+          git add -A && git commit -q -m "release ${GITHUB_REF_NAME}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" dist

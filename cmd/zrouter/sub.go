@@ -1,0 +1,246 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Node is one server from the subscription.
+type Node struct {
+	Proto  string // vless | vmess | trojan | ss | raw (Xray JSON outbound kept as is)
+	Name   string
+	UUID   string // id or password
+	Host   string
+	Port   int
+	Params url.Values     // share-link style parameters
+	Raw    map[string]any // Proto == "raw" (Xray outbound) or "sbraw" (sing-box outbound)
+	sbPort int            // local sing-box socks port for hy2/tuic/sbraw (set before building configs)
+}
+
+func (n Node) key() string  { return fmt.Sprintf("%s@%s:%d", n.Name, n.Host, n.Port) }
+func (n Node) addr() string { return fmt.Sprintf("%s:%d", n.Host, n.Port) }
+
+// conf: everything that ends up in the Xray outbound (UUID, Reality keys, SNI, transport…).
+func (n Node) conf() string {
+	raw := ""
+	if n.Raw != nil {
+		b, _ := json.Marshal(n.Raw)
+		raw = string(b)
+	}
+	return n.Proto + "|" + n.key() + "|" + n.UUID + "|" + n.Params.Encode() + "|" + raw
+}
+
+// isInlineLinks: instead of a subscription URL the user pasted the server links themselves.
+func isInlineLinks(s string) bool {
+	s = strings.TrimSpace(s)
+	return isShareLink(s) || strings.Contains(s, "\n")
+}
+
+const uaHapp = "Happ/3.0.0"
+
+func uaFor(mode string) string {
+	switch strings.TrimSpace(mode) {
+	case "", "happ":
+		return uaHapp
+	case "router":
+		return "mikrotik-vless"
+	}
+	return strings.TrimSpace(mode)
+}
+
+func fetchSubscription(c Config, client *http.Client) ([]byte, error) {
+	if isInlineLinks(c.SubURL) {
+		return []byte(c.SubURL), nil
+	}
+	if c.SubUA == "" {
+		c.SubUA = uaHapp
+	}
+	req, err := http.NewRequest("GET", strings.TrimSpace(c.SubURL), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", c.SubUA)
+	req.Header.Set("x-hwid", c.SubHWID)
+	req.Header.Set("x-device-os", "Linux")
+	req.Header.Set("x-device-model", "MikroTik mikrotik-vless")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("subscription HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+}
+
+// parseVless is kept for tests and old callers.
+func parseVless(link string) (Node, error) { return parseURLNode(link, "vless") }
+
+// orderNodes keeps only nodes matching the priority list, in that order.
+// A pattern matches if the node name equals it or ends with it after the flag emoji
+// (names look like "🇩🇪 Demo Германия 2"). Exact match on the tail wins over substring.
+func orderNodes(all []Node, priority []string) []Node {
+	if len(priority) == 0 {
+		return all
+	}
+	used := map[int]bool{}
+	var out []Node
+	for _, p := range priority {
+		p = strings.TrimSpace(p)
+		best := -1
+		if hostPortRe.MatchString(p) { // "1.2.3.4:2443" or ":2450" — ASCII-only, safe for RouterOS envs
+			for i, n := range all {
+				hp := fmt.Sprintf("%s:%d", n.Host, n.Port)
+				if !used[i] && (hp == p || (strings.HasPrefix(p, ":") && strings.HasSuffix(hp, p))) {
+					best = i
+					break
+				}
+			}
+			if best >= 0 {
+				used[best] = true
+				out = append(out, all[best])
+			}
+			continue
+		}
+		p = normName(p)
+		for i, n := range all {
+			if used[i] {
+				continue
+			}
+			name := normName(n.Name)
+			if strings.HasSuffix(name, " "+p) || name == p {
+				best = i
+				break
+			}
+		}
+		if best < 0 {
+			for i, n := range all {
+				if !used[i] && strings.Contains(normName(n.Name), p) {
+					best = i
+					break
+				}
+			}
+		}
+		if best >= 0 {
+			used[best] = true
+			out = append(out, all[best])
+		}
+	}
+	return out
+}
+
+// subConfig: the current subscription settings (the page can change URL and User-Agent at any time).
+func (st *State) subConfig() Config {
+	st.mu.Lock()
+	c := st.cfg
+	st.mu.Unlock()
+	if c.SubUA == "" && st.set != nil {
+		c.SubUA = uaFor(st.set.get().SubUA)
+	}
+	return c
+}
+
+func subLoop(st *State, c0 Config) {
+	client := &http.Client{Timeout: 30 * time.Second}
+	fails := 0
+	for {
+		c := st.subConfig()
+		body, err := fetchSubscription(c, client)
+		if err != nil {
+			// subscription host is in RU (MSK), but try through the tunnel too
+			if px := st.mainProxyClient(30 * time.Second); px != nil {
+				body, err = fetchSubscription(c, px)
+			}
+		}
+		if err == nil {
+			var nodes []Node
+			nodes, err = parseSubscription(body)
+			if err == nil {
+				var skipped int
+				nodes, skipped = dropUnsupported(nodes)
+				st.mu.Lock()
+				first := skipped > 0 && st.sbSkipped == 0
+				st.sbSkipped = skipped
+				st.mu.Unlock()
+				if first {
+					st.event("в подписке %d серверов Hysteria2/TUIC — для них нужен полный образ (Настройки → «Hysteria2 и TUIC»)", skipped)
+				}
+				if len(nodes) == 0 {
+					err = fmt.Errorf("в подписке только Hysteria2/TUIC — включи полный образ в настройках")
+				}
+			}
+			if err == nil {
+				ordered := orderNodes(nodes, st.priority())
+				if st.pageOrder() {
+					ordered = appendMissing(ordered, nodes)
+				}
+				st.mu.Lock()
+				st.allNodes = append([]Node(nil), ordered...)
+				st.mu.Unlock()
+				ordered = st.dropDisabled(ordered)
+				if len(ordered) == 0 {
+					err = fmt.Errorf("NODE_PRIORITY matched none of %d nodes", len(nodes))
+				} else {
+					st.setNodes(ordered)
+				}
+			}
+		}
+		wait := c0.SubEvery
+		if err != nil {
+			st.event("subscription: %v", err)
+			st.mu.Lock()
+			empty := len(st.nodes) == 0
+			st.mu.Unlock()
+			if empty { // e.g. the internet came up after the container: retry soon, not in hours
+				if fails++; fails < 10 {
+					wait = time.Duration(fails) * 30 * time.Second
+				} else {
+					wait = 5 * time.Minute
+				}
+			}
+		} else {
+			fails = 0
+		}
+		select {
+		case <-time.After(wait):
+		case <-subNow:
+		}
+	}
+}
+
+// normName drops flag emoji / variation selectors and collapses spaces:
+// "🇷🇺 Demo Москва → 🇩🇪 Германия 2" -> "Demo Москва → Германия 2".
+func normName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 0x1F1E6 && r <= 0x1F1FF) || r == 0xFE0F || r == 0x200D {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+var hostPortRe = regexp.MustCompile(`^[A-Za-z0-9.-]*:[0-9]+$`)
+
+// appendMissing: nodes of the subscription that the saved order does not mention go to the end.
+func appendMissing(ordered, all []Node) []Node {
+	seen := map[string]bool{}
+	for _, n := range ordered {
+		seen[n.addr()] = true
+	}
+	for _, n := range all {
+		if !seen[n.addr()] {
+			ordered = append(ordered, n)
+			seen[n.addr()] = true
+		}
+	}
+	return ordered
+}

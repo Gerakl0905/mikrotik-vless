@@ -1,0 +1,21 @@
+name: Ошибка
+description: Что-то не работает
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось
+      description: Что ожидали и что получили
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Роутер и версия
+      description: Модель, версия RouterOS, версия образа (на странице), лёгкий или полный образ
+  - type: textarea
+    id: logs
+    attributes:
+      label: Журнал
+      description: События со страницы или `/log print where topics~"container"`. Секреты, ссылки подписок и токены вырежьте.
