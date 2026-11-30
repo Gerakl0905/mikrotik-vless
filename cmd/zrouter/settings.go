@@ -221,7 +221,7 @@ button{background:#2d6;border:0;border-radius:6px;padding:9px 16px;font-weight:6
 <label>2. Свой Telegram-бот для уведомлений — <small>необязательно. Токен от @BotFather и твой chat id (узнать: @userinfobot). Боту надо написать /start.</small>
 <input type="text" name="bot_token" placeholder="123456:ABC…"><input type="text" name="bot_chat" placeholder="chat id" value="{{.BotChat}}" style="margin-top:6px"></label>
 <label><input type="checkbox" name="auto_update"> 3. Обновлять автоматически ночью в <input type="text" name="update_time" value="04:00" style="width:70px"> <small>— по умолчанию выключено: обновление запускает скрипт, скачанный с GitHub. Без галочки обновлять можно кнопкой в «Настройках».</small></label>
-<label><input type="checkbox" name="lock" checked> 4. После настройки закрыть страницу для всех, кроме этого устройства{{if .MAC}} ({{.MAC}}){{end}}</label>
+<label><input type="checkbox" name="lock"> 4. После настройки закрыть страницу для всех, кроме этого устройства{{if .MAC}} ({{.MAC}}){{end}}</label>
 <label>5. Пароль на страницу — <small>необязательно, можно пропустить и задать позже в «Настройках». Не короче 6 символов.</small>
 <input type="password" name="page_pass" autocomplete="new-password" style="width:100%;box-sizing:border-box;background:#1c1c1c;color:#ddd;border:1px solid #444;border-radius:6px;padding:8px"></label>
 <p><small>Сервисы (Telegram, Discord, YouTube, Roblox…) и режимы устройств — на главной странице после настройки.
