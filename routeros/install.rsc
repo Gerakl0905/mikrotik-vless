@@ -18,6 +18,10 @@
 :if ([:len [/system package find name=container]] = 0) do={
   :error "Нет пакета container. System → Packages → Check For Updates → включи container, перезагрузи и запусти команду снова."
 }
+:local fh [/system resource get free-hdd-space]
+:if ($fh < 73400320) do={
+  :put ("Внимание: свободно всего " . ($fh / 1048576) . " МБ. Нужно примерно 70 МБ (образ ~21 МБ, распакованный контейнер и копия для отката). Если установка остановится из-за места, освободи место в Files или подключи флешку.")
+}
 :local cm ""
 :do { :set cm [/system device-mode get container] } on-error={}
 :if (($cm != true) && ($cm != "yes")) do={
