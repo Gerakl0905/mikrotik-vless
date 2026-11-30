@@ -102,7 +102,7 @@ const page = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <form method="post" action="/settings" style="margin:6px 0">
 {{if .Set.Locked}}Страница закрыта: в локальной сети открывается только с {{range .Set.Admins}}<code>{{.}}</code> {{end}}
 <button name="act" value="unlock">открыть для всех</button>
-{{else}}Страница открыта всем устройствам в локальной (домашней) сети — из интернета её не видно.<br><button name="act" value="lock" style="margin-top:6px">закрыть, оставить доступ этому устройству{{if .MyMAC}} ({{.MyMAC}}){{end}}</button>{{end}}
+{{else}}Страница открыта всем устройствам в локальной (домашней) сети — из интернета её не видно.{{if not .Set.PassHash}}<br><b>Внимание:</b> пароля нет, любое устройство в сети (гость, умная техника) может менять настройки. Закрой страницу для всех, кроме этого устройства, или задай пароль ниже.{{end}}<br><button name="act" value="lock" style="margin-top:6px">закрыть, оставить доступ этому устройству{{if .MyMAC}} ({{.MyMAC}}){{end}}</button>{{end}}
 </form>
 {{if .Set.PassHash}}<p>Пароль на страницу включён.</p>
 <form method="post" action="/settings" style="margin:6px 0"><input type="hidden" name="act" value="pass_set">сменить: <input type="password" name="cur_pass" placeholder="текущий" autocomplete="current-password" style="width:120px"> <input type="password" name="new_pass" placeholder="новый (от 6 символов)" autocomplete="new-password" style="width:170px"> <button>сменить</button></form>
@@ -546,7 +546,9 @@ func main() {
 		http.Error(w, "unhealthy", http.StatusServiceUnavailable)
 	})
 	registerHandlers(mux, st, ros, render)
-	if err := http.ListenAndServe(c.StatusAddr, lockGuard(st, ros, set, mux)); err != nil {
+	srv := &http.Server{Addr: c.StatusAddr, Handler: lockGuard(st, ros, set, mux),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Print(err)
 		os.Exit(1)
 	}

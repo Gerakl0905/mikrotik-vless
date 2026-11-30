@@ -9,7 +9,11 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   image:
@@ -19,15 +23,17 @@ jobs:
         flavor: [lite, full]
         arch: [arm64, arm, amd64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: platform and file name
         run: |
           case "${{ matrix.arch }}" in
             arm64) P=linux/arm64 ;; arm) P=linux/arm/v7 ;; amd64) P=linux/amd64 ;; esac
           N="${{ matrix.arch }}"; [ "${{ matrix.flavor }}" = full ] && N="full-$N"
           echo "PLATFORM=$P" >> "$GITHUB_ENV"; echo "NAME=mikrotik-vless-$N" >> "$GITHUB_ENV"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: ${{ env.PLATFORM }}
@@ -36,7 +42,7 @@ jobs:
             FLAVOR=${{ matrix.flavor }}
           tags: mikrotik-vless:${{ github.ref_name }}
           outputs: type=docker,dest=${{ env.NAME }}.tar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}.tar
@@ -45,22 +51,28 @@ jobs:
   publish:
     needs: image
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: src
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: new
           merge-multiple: true
       - name: assemble dist
         run: |
           set -e
+          # токен передаётся заголовком, а не в адресе (не попадает в список процессов и сообщения git)
+          gitx() { git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" "$@"; }
           BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/dist"
           mkdir out prev
           # предыдущая версия: текущее содержимое dist (если есть) становится -prev
           if git -C src ls-remote --exit-code --heads origin dist >/dev/null 2>&1; then
-            git clone -q --depth 1 -b dist "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" old
+            gitx clone -q --depth 1 -b dist "https://github.com/${GITHUB_REPOSITORY}.git" old
             for f in old/mikrotik-vless-*.tar; do
               case "$f" in *-prev.tar) ;; *) cp "$f" "prev/$(basename "$f" .tar)-prev.tar" ;; esac
             done
@@ -75,7 +87,8 @@ jobs:
       - name: publish to dist
         working-directory: out
         run: |
+          gitx() { git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" "$@"; }
           git init -q -b dist
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
           git add -A && git commit -q -m "release ${GITHUB_REF_NAME}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" dist
+          gitx push -f "https://github.com/${GITHUB_REPOSITORY}.git" dist
