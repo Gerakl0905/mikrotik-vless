@@ -1,7 +1,7 @@
 # mikrotik-vless: Xray + hev-socks5-tunnel + controller, for MikroTik RouterOS containers (arm64, arm, amd64).
 # No RUN step executes on the target architecture, so the image builds without QEMU:
 # the target rootfs is assembled on the build machine with `apk --root --arch`.
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
