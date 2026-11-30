@@ -67,6 +67,7 @@
 :local wa [/ip service get www address]
 :if ([:len [/ip service find name=www disabled=yes]] > 0) do={ /ip service set www disabled=no address=172.17.0.2/32 } else={
   :do { :if (([:len $wa] > 0) && ([:find [:tostr $wa] "172.17.0."] = nil)) do={ /ip service set www address=($wa, "172.17.0.2/32") } } on-error={ :put "проверь: IP → Services → www должен пускать 172.17.0.2" }
+  :if ([:len $wa] = 0) do={ :put "Внимание: сервис www (HTTP) уже был включён без ограничения по адресам, он открыт всей локальной сети. Рекомендуется ограничить: IP → Services → www → Available From = 172.17.0.2/32 (и свои адреса, если ты открываешь WebFig)." }
 }
 # пакеты контейнера приходят на интерфейс, где висит 172.17.0.1 (veth, а если он в мосту — сам мост)
 :local rif $veth
