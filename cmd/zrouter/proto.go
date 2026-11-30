@@ -25,7 +25,8 @@ const maxNodes = 300
 func badHost(h string) bool {
 	h = strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
 	h, _, _ = strings.Cut(h, "%") // IPv6 zone
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".lan") {
+	if h == "localhost" || strings.HasPrefix(h, "/") || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".lan") ||
+		strings.HasSuffix(h, ".internal") || strings.HasSuffix(h, ".home.arpa") {
 		return true
 	}
 	ip := net.ParseIP(h)
@@ -38,7 +39,7 @@ var rawDeny = map[string]bool{"certificates": true, "certificatefile": true, "ke
 	"downloadsettings": true, "bind_interface": true, "routing_mark": true, "interface": true, "fwmark": true,
 	"sendthrough": true, "inet4_bind_address": true, "inet6_bind_address": true, "domain_resolver": true,
 	// поля, из-за которых Xray/sing-box пишут или читают файлы контейнера (например, masterKeyLog дописывает ключи TLS в указанный путь)
-	"masterkeylog": true, "key_log_path": true, "keylogpath": true, "config_path": true}
+	"masterkeylog": true, "domainresolver": true, "key_log_path": true, "keylogpath": true, "config_path": true}
 
 func scrubRaw(v any) any {
 	switch x := v.(type) {

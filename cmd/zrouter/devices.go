@@ -336,6 +336,25 @@ func syncDevices(st *State, ros *Ros) error {
 	return err
 }
 
+// ensureLocalNoVPN добавляет локальные сети IPv4 в zr-novpn (только добавляет, ничего не удаляет).
+func ensureLocalNoVPN(ros *Ros) bool {
+	ok := true
+	for _, n := range localNets {
+		a := normCIDR(n)
+		items, err := ros.list("/ip/firewall/address-list", map[string][]string{"list": {listNoVPN}, "address": {a}})
+		if err != nil {
+			ok = false
+			continue
+		}
+		if len(items) == 0 {
+			if err := ros.add("/ip/firewall/address-list", map[string]string{"list": listNoVPN, "address": a, "comment": commentLAN}); err != nil {
+				ok = false
+			}
+		}
+	}
+	return ok
+}
+
 // syncNoVPN keeps zr-novpn = Russian networks + local networks (only needed when a device is in "vpn" mode).
 func syncNoVPN(st *State, ros *Ros) error {
 	want := map[string]string{}
@@ -385,7 +404,13 @@ func routerLoop(st *State, ros *Ros) {
 	time.Sleep(20 * time.Second)
 	var ruSynced, ru6Synced time.Time
 	lastV6Err := ""
+	localOK := false
 	for {
+		// локальные сети должны быть в zr-novpn РАНЬШЕ, чем устройство попадёт в режим «всё через VPN» (иначе до загрузки списка РФ
+		// оно теряет доступ к роутеру и этой странице)
+		if !localOK && st.ov.anyMode(modeVPN) {
+			localOK = ensureLocalNoVPN(ros)
+		}
 		if changed, err := ensureMangle(st, ros); err != nil {
 			st.event("правила маршрутизации: %v", err)
 		} else if changed {

@@ -459,6 +459,21 @@ func main() {
 				break
 			}
 			envs, err := ros.list("/container/envs", map[string][]string{"key": {"ZR_FLAVOR"}})
+			// запоминаем прежний образ: если переход не удастся, rollback.rsc вернёт именно его (а не «full-prev» вместо лёгкого)
+			prevFlavor := "lite"
+			for _, e := range envs {
+				if (e["list"] == "zr" || e["name"] == "zr") && e["value"] == "full" {
+					prevFlavor = "full"
+				}
+			}
+			if old, e2 := ros.list("/container/envs", map[string][]string{"key": {"ZR_PREV_FLAVOR"}}); e2 == nil {
+				for _, e := range old {
+					_ = ros.remove("/container/envs", e[".id"])
+				}
+			}
+			if err := ros.add("/container/envs", map[string]string{"list": "zr", "key": "ZR_PREV_FLAVOR", "value": prevFlavor}); err != nil {
+				_ = ros.add("/container/envs", map[string]string{"name": "zr", "key": "ZR_PREV_FLAVOR", "value": prevFlavor})
+			}
 			if err == nil {
 				for _, e := range envs {
 					if e["list"] == "zr" || e["name"] == "zr" {

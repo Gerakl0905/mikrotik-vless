@@ -341,7 +341,7 @@ func listsLoop(st *State, ros *Ros) {
 		}
 		if err := syncLists(st, ros); err != nil {
 			st.mu.Lock()
-			st.listsErr = err.Error()
+			st.listsErr = redactURLs(err.Error())
 			st.mu.Unlock()
 			st.event("списки не обновлены: %v", err)
 			time.Sleep(15 * time.Minute)

@@ -267,11 +267,18 @@ func appendMissing(ordered, all []Node) []Node {
 
 // internalHost: ссылка подписки (и её перенаправления) не должна вести на сам контейнер или loopback.
 func internalHost(h string) error {
+	h = strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return errors.New("адрес подписки указывает на этот же контейнер")
 	}
-	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()) {
-		return errors.New("адрес подписки указывает на этот же контейнер")
+	if ip := net.ParseIP(h); ip != nil {
+		// loopback и сеть контейнера (172.17.0.1 — REST роутера, 172.17.0.2 — сам контейнер); остальная локальная сеть разрешена:
+		// подписка может лежать на домашнем сервере
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || containerNet.Contains(ip) {
+			return errors.New("адрес подписки указывает на этот же контейнер или роутер")
+		}
 	}
 	return nil
 }
+
+var _, containerNet, _ = net.ParseCIDR("172.17.0.0/24")

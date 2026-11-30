@@ -78,8 +78,7 @@ func (d *Detector) save() {
 	}
 	b, _ := json.Marshal(d)
 	d.mu.Unlock()
-	_ = os.MkdirAll(filepath.Dir(d.path), 0700)
-	_ = os.WriteFile(d.path, b, 0600)
+	_ = writeFileAtomic(d.path, b)
 }
 
 func (d *Detector) recent(n int) []AutoAdded {
@@ -266,8 +265,8 @@ func (d *Detector) cycle(st *State, ros *Ros) error {
 		}
 		name := strings.ToLower(strings.TrimSuffix(it["name"], "."))
 		ip := it["data"]
-		if net.ParseIP(ip) == nil || skipName(name) {
-			continue
+		if pip := net.ParseIP(ip); pip == nil || skipName(name) || !pip.IsGlobalUnicast() || pip.IsPrivate() {
+			continue // локальные адреса (домашний сервер под публичным именем) в VPN-список не попадают
 		}
 		ips[name] = append(ips[name], ip)
 	}

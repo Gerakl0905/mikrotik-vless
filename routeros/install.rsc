@@ -18,9 +18,6 @@
 :if ([:len [/system package find name=container]] = 0) do={
   :error "Нет пакета container. System → Packages → Check For Updates → включи container, перезагрузи и запусти команду снова."
 }
-:if ([:len [/file find name=flash type=directory]] > 0) do={
-  :put "Внимание: на этом роутере есть папка flash — файлы вне неё пропадают после перезагрузки. Если после перезагрузки настройки пропали, пришли это сообщение разработчику."
-}
 :local fh [/system resource get free-hdd-space]
 :if ($fh < 73400320) do={
   :put ("Внимание: свободно всего " . ($fh / 1048576) . " МБ. Нужно примерно 70 МБ (образ ~21 МБ, распакованный контейнер и копия для отката). Если установка остановится из-за места, освободи место в Files или подключи флешку.")
@@ -34,13 +31,16 @@
 }
 
 # имена: роутер после V2rayMik сохраняет veth-mik / mik-tunnel, новый — zr-…
+:local pfx ""
+# на роутерах с папкой flash файлы вне неё пропадают после перезагрузки — контейнер и данные кладём в flash/
+:if ([:len [/file find name=flash]] > 0) do={ :set pfx "flash/" }
 :local veth "zr-veth"
 :if ([:len [/interface veth find name=veth-mik]] > 0) do={ :set veth "veth-mik" }
 :local table "zr-tunnel"
 :if ([:len [/routing table find name=mik-tunnel]] > 0) do={ :set table "mik-tunnel" }
 
 :put "2/8 скачиваю образ (~22 МБ): сначала образ, потом любые изменения на роутере"
-/tool fetch check-certificate=yes url=($base . "/" . $img) dst-path=mikrotik-vless.tar
+/tool fetch check-certificate=yes url=($base . "/" . $img) dst-path=($pfx . "mikrotik-vless.tar")
 
 :put "3/8 сеть контейнера ($veth, таблица $table)"
 :if ([:len [/interface veth find name=$veth]] = 0) do={
@@ -88,14 +88,14 @@
 /container envs add list=zr key=ROS_PASS value=$pass
 /container envs add list=zr key=ZR_BASE value=$base
 /container envs add list=zr key=TZ value="Europe/Moscow"
-:if ([:len [/container mounts find list=zr-data]] = 0) do={ /container mounts add list=zr-data src=/mikrotik-vless-data dst=/data }
+:if ([:len [/container mounts find list=zr-data]] = 0) do={ /container mounts add list=zr-data src=("/" . $pfx . "mikrotik-vless-data") dst=/data }
 
 :put "7/8 останавливаю V2rayMik, если есть (не удаляю)"
 :local v [/container find name=v2raymik]
 :if ([:len $v] > 0) do={ :do { /container stop $v } on-error={}; /container set $v start-on-boot=no; :delay 5s }
 :local old [/container find name=mikrotik-vless]
 :if ([:len $old] > 0) do={ :do { /container stop $old } on-error={}; :delay 5s; /container remove $old; :delay 3s }
-/container add file=mikrotik-vless.tar interface=$veth root-dir=mikrotik-vless envlist=zr mountlists=zr-data start-on-boot=yes logging=yes name=mikrotik-vless
+/container add file=($pfx . "mikrotik-vless.tar") interface=$veth root-dir=($pfx . "mikrotik-vless") envlist=zr mountlists=zr-data start-on-boot=yes logging=yes name=mikrotik-vless
 
 :put "8/8 жду распаковку и запускаю"
 :local ok false
@@ -105,7 +105,7 @@
   :do { /container start [find name=mikrotik-vless]; :set ok true } on-error={}
   :set i ($i + 1)
 }
-:do { /file remove mikrotik-vless.tar } on-error={}
+:do { /file remove [find name=($pfx . "mikrotik-vless.tar")] } on-error={}
 :do { /file remove install.rsc } on-error={}
 :if ($ok) do={
   :put "ГОТОВО. Открой с компьютера или телефона в домашней сети: http://172.17.0.2:8080"

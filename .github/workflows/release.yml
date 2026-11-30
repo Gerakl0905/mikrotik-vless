@@ -16,7 +16,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.24"
+      - name: gofmt
+        run: test -z "$(gofmt -l cmd)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: shell syntax
+        run: sh -n rootfs/entrypoint.sh
+
   image:
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -77,9 +94,14 @@ jobs:
           if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then echo "не удалось проверить ветку dist (код $rc), прерываю"; exit 1; fi
           if [ "$rc" = 0 ]; then
             git clone -q --depth 1 -b dist "https://github.com/${GITHUB_REPOSITORY}.git" old
-            for f in old/mikrotik-vless-*.tar; do
-              case "$f" in *-prev.tar) ;; *) cp "$f" "prev/$(basename "$f" .tar)-prev.tar" ;; esac
-            done
+            if [ "$(cat old/VERSION 2>/dev/null)" = "${GITHUB_REF_NAME}" ]; then
+              # повторный запуск того же выпуска: настоящую предыдущую версию не затираем текущей
+              cp old/mikrotik-vless-*-prev.tar prev/
+            else
+              for f in old/mikrotik-vless-*.tar; do
+                case "$f" in *-prev.tar) ;; *) cp "$f" "prev/$(basename "$f" .tar)-prev.tar" ;; esac
+              done
+            fi
           else
             for f in new/mikrotik-vless-*.tar; do cp "$f" "prev/$(basename "$f" .tar)-prev.tar"; done
           fi

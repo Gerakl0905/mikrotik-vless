@@ -331,4 +331,10 @@ func kickHealth() {
 // "https://sub.example.com/api/sub/XYZ" → "https://sub.example.com/…".
 var urlRe = regexp.MustCompile(`(https?://[^/?#\s"']+)[/?#][^\s"']*`)
 
-func redactURLs(s string) string { return urlRe.ReplaceAllString(s, "$1/…") }
+func redactURLs(s string) string {
+	s = userinfoRe.ReplaceAllString(s, "${1}***@")
+	return urlRe.ReplaceAllString(s, "$1/…")
+}
+
+// userinfoRe: https://user:pass@host — логин и пароль внутри адреса тоже секрет
+var userinfoRe = regexp.MustCompile(`(https?://)[^/?#\s"'@]+@`)

@@ -417,7 +417,7 @@ func ensureDNSPlumbing(st *State, ros *Ros, cands []string) error {
 	for _, r := range flt {
 		hasF = hasF || r["comment"] == "zr: block DoT"
 		hasIn = hasIn || r["comment"] == "zr: container dns"
-		if dropID == "" && r["chain"] == "input" && r["action"] == "drop" && boolish(r["disabled"]) != "true" && r["dynamic"] != "true" {
+		if dropID == "" && r["chain"] == "input" && (r["action"] == "drop" || r["action"] == "reject") && boolish(r["disabled"]) != "true" && r["dynamic"] != "true" {
 			dropID = r[".id"]
 		}
 	}
