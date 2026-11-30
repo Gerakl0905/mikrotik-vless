@@ -96,7 +96,7 @@ const page = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <form method="post" action="/settings"><input type="hidden" name="act" value="flavor">
 {{if eq .Flavor "full"}}Включены: стоит полный образ (Xray + sing-box). <button name="to" value="lite">вернуть лёгкий образ</button>
 {{else}}Выключены: стоит лёгкий образ.{{if .SBSkipped}} <b>В подписке {{.SBSkipped}} таких серверов — сейчас они не используются.</b>{{end}}
-<button name="to" value="full">включить (скачать полный образ, ~+15 МБ)</button>{{end}}</form>
+<button name="to" value="full">включить (скачать полный образ, примерно +28 МБ)</button>{{end}}</form>
 <p><small>Hysteria2 работает по UDP: на плохом канале быстрее VLESS, но в России UDP часто режут. Нужен, только если у провайдера нет VLESS.</small></p>
 <h3>Доступ к странице</h3>
 <form method="post" action="/settings" style="margin:6px 0">
@@ -115,7 +115,7 @@ const page = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 Свой Telegram-бот: <input name="bot_token" placeholder="{{if .Set.BotToken}}токен сохранён{{else}}токен от @BotFather{{end}}" style="width:190px">
 <input name="bot_chat" placeholder="chat id" value="{{.Set.BotChat}}" style="width:110px"> <button>сохранить и проверить</button></form>
 <form method="post" action="/settings" style="margin:6px 0"><input type="hidden" name="act" value="ping">
-Внешний контроль (необязательно): <input name="ping_url" value="{{.Set.PingURL}}" placeholder="https://hc-ping.com/…" style="width:260px"> <button>сохранить</button><br>
+Внешний контроль (необязательно): <input name="ping_url" placeholder="{{if .Set.PingURL}}адрес сохранён (вставь новый, чтобы заменить){{else}}https://hc-ping.com/…{{end}}" style="width:260px"> {{if .Set.PingURL}}<label><input type="checkbox" name="clear" value="1"> убрать</label> {{end}}<button>сохранить</button><br>
 <small>Адрес «пинга» из своего сервиса (Healthchecks.io, Uptime Kuma и т.п.). Пока роутер работает, он раз в минуту открывает этот адрес; если пинги пропали — сервис сам напишет тебе. Больше ничего никуда не отправляется.</small></form>
 <h3>Обновления</h3>
 <form method="post" action="/settings" style="margin:6px 0"><input type="hidden" name="act" value="auto">
@@ -297,7 +297,7 @@ func main() {
 		http.Redirect(w, r, "/exits", http.StatusSeeOther)
 	})
 	mux.HandleFunc("/setup", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || st.cfg.SubURL != "" {
+		if r.Method != http.MethodPost || st.subConfig().SubURL != "" {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
@@ -539,7 +539,7 @@ func main() {
 	})
 	mux.HandleFunc("/dns", dnsHandler(st, ros))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		if st.cfg.SubURL == "" || st.healthy() {
+		if st.subConfig().SubURL == "" || st.healthy() {
 			_, _ = io.WriteString(w, "ok "+version)
 			return
 		}

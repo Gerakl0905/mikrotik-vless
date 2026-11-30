@@ -162,7 +162,7 @@ func parseURLNode(link, proto string) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
-	name, _ := url.PathUnescape(u.Fragment)
+	name := u.Fragment
 	if name == "" {
 		name = u.Hostname()
 	}
@@ -645,7 +645,7 @@ func parseHy2(link string) (Node, error) {
 	if p, ok := u.User.Password(); ok {
 		pass += ":" + p
 	}
-	name, _ := url.PathUnescape(u.Fragment)
+	name := u.Fragment
 	if name == "" {
 		name = u.Hostname()
 	}
@@ -663,7 +663,7 @@ func parseTuic(link string) (Node, error) {
 		return Node{}, err
 	}
 	pw, _ := u.User.Password()
-	name, _ := url.PathUnescape(u.Fragment)
+	name := u.Fragment
 	if name == "" {
 		name = u.Hostname()
 	}

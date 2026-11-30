@@ -319,6 +319,6 @@ func kickHealth() {
 
 // redactURLs hides paths of URLs in messages (subscription link, DoH path and bot token are secrets):
 // "https://sub.example.com/api/sub/XYZ" → "https://sub.example.com/…".
-var urlRe = regexp.MustCompile(`(https?://[^/\s"']+)/[^\s"']*`)
+var urlRe = regexp.MustCompile(`(https?://[^/?#\s"']+)[/?#][^\s"']*`)
 
 func redactURLs(s string) string { return urlRe.ReplaceAllString(s, "$1/…") }

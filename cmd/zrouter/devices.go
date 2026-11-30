@@ -344,6 +344,19 @@ func syncNoVPN(st *State, ros *Ros) error {
 	}
 	b, err := download(ruSource, st)
 	if err != nil {
+		// Без списка РФ-сетей локальные сети всё равно должны быть в zr-novpn
+		// (иначе режим «всё через VPN» утянет в туннель домашнюю сеть). Только добавляем, ничего не удаляем.
+		if items, e2 := ros.list("/ip/firewall/address-list", map[string][]string{"list": {listNoVPN}}); e2 == nil {
+			have := map[string]bool{}
+			for _, it := range items {
+				have[normCIDR(it["address"])] = true
+			}
+			for a, cm := range want {
+				if !have[a] {
+					_ = ros.add("/ip/firewall/address-list", map[string]string{"list": listNoVPN, "address": a, "comment": cm})
+				}
+			}
+		}
 		return err
 	}
 	sc := bufio.NewScanner(strings.NewReader(string(b)))

@@ -59,6 +59,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: src
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: new
@@ -66,13 +67,16 @@ jobs:
       - name: assemble dist
         run: |
           set -e
-          # токен передаётся заголовком, а не в адресе (не попадает в список процессов и сообщения git)
-          gitx() { git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" "$@"; }
+          # токен передаётся заголовком через переменные окружения (не в адресе и не в аргументах, не виден в списке процессов)
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          shopt -s nullglob
           BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/dist"
           mkdir out prev
           # предыдущая версия: текущее содержимое dist (если есть) становится -prev
-          if git -C src ls-remote --exit-code --heads origin dist >/dev/null 2>&1; then
-            gitx clone -q --depth 1 -b dist "https://github.com/${GITHUB_REPOSITORY}.git" old
+          rc=0; git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" dist >/dev/null 2>&1 || rc=$?
+          if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then echo "не удалось проверить ветку dist (код $rc), прерываю"; exit 1; fi
+          if [ "$rc" = 0 ]; then
+            git clone -q --depth 1 -b dist "https://github.com/${GITHUB_REPOSITORY}.git" old
             for f in old/mikrotik-vless-*.tar; do
               case "$f" in *-prev.tar) ;; *) cp "$f" "prev/$(basename "$f" .tar)-prev.tar" ;; esac
             done
@@ -80,15 +84,16 @@ jobs:
             for f in new/mikrotik-vless-*.tar; do cp "$f" "prev/$(basename "$f" .tar)-prev.tar"; done
           fi
           cp new/*.tar prev/*.tar out/
-          for f in install update rollback; do sed "s|__ZR_BASE__|${BASE}|" "src/routeros/$f.rsc" > "out/$f.rsc"; done
+          for f in install update rollback; do sed "s|__ZR_BASE__|${BASE}|g" "src/routeros/$f.rsc" > "out/$f.rsc"; done
           echo "${GITHUB_REF_NAME}" > out/VERSION
           (cd out && sha256sum mikrotik-vless-*.tar > SHA256SUMS)
           ls -l out
       - name: publish to dist
         working-directory: out
         run: |
-          gitx() { git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" "$@"; }
+          set -e
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git init -q -b dist
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
           git add -A && git commit -q -m "release ${GITHUB_REF_NAME}"
-          gitx push -f "https://github.com/${GITHUB_REPOSITORY}.git" dist
+          git push -f "https://github.com/${GITHUB_REPOSITORY}.git" dist

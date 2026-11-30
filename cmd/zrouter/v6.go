@@ -268,6 +268,18 @@ func syncNoVPN6(st *State, ros *Ros) error {
 	st.mu.Unlock()
 	b, err := download(ruSource6, st)
 	if err != nil {
+		// см. syncNoVPN: локальные сети должны быть в списке даже без списка РФ (только добавляем)
+		if items, e2 := ros.list("/ipv6/firewall/address-list", map[string][]string{"list": {listNoVPN}}); e2 == nil {
+			have := map[string]bool{}
+			for _, it := range items {
+				have[normCIDR(it["address"])] = true
+			}
+			for a, cm := range want {
+				if !have[a] {
+					_ = ros.add("/ipv6/firewall/address-list", map[string]string{"list": listNoVPN, "address": a, "comment": cm})
+				}
+			}
+		}
 		return err
 	}
 	sc := bufio.NewScanner(strings.NewReader(string(b)))

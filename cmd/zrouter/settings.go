@@ -405,7 +405,7 @@ func updateLoop(st *State, ros *Ros, set *Settings) {
 			}
 			if !pending && v != "" && v != version && v != s.BadVersion && s.AutoUpdate {
 				at := nextAt(s.UpdateTime, time.Now())
-				if s.UpdateAt != at.Format(time.RFC3339) {
+				if s.UpdateAt != at.Format(time.RFC3339) || s.UpdateTo != v {
 					if err := scheduleUpdate(st, ros, at); err == nil {
 						set.update(func(s *SettingsData) { s.UpdateAt, s.UpdateTo = at.Format(time.RFC3339), v })
 						st.event("обновление %s запланировано на %s", v, at.Format("02.01 15:04"))
