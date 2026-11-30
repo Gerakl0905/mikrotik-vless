@@ -50,3 +50,35 @@ func TestSettingsPagePasswordBlock(t *testing.T) {
 		t.Fatal("блок пароля (выключен) не отрисован")
 	}
 }
+
+func TestOpenPageWithoutPasswordWarns(t *testing.T) {
+	tpl := template.Must(template.New("p").Funcs(pageFuncs).Parse(page))
+	render := func(hash string, locked bool) string {
+		var b strings.Builder
+		d := PageData{Tab: "settings"}
+		d.Set.PassHash, d.Set.Locked = hash, locked
+		if err := tpl.Execute(&b, d); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	if !strings.Contains(render("", false), "пароля нет") {
+		t.Fatal("открытая страница без пароля должна предупреждать")
+	}
+	if strings.Contains(render("x$y", false), "пароля нет") {
+		t.Fatal("с паролем предупреждения быть не должно")
+	}
+	if strings.Contains(render("", true), "пароля нет") {
+		t.Fatal("закрытая по MAC страница не предупреждает")
+	}
+}
+
+func TestAutoUpdateOffByDefault(t *testing.T) {
+	s := loadSettings(t.TempDir())
+	if s.get().AutoUpdate {
+		t.Fatal("автообновление по умолчанию должно быть выключено")
+	}
+	if s.get().UpdateTime != "04:00" {
+		t.Fatal("время по умолчанию 04:00")
+	}
+}
