@@ -126,6 +126,7 @@ func (s *State) setNodes(nodes []Node) {
 			s.nodes, s.health, s.active, s.gen = prevNodes, prevHealth, prevActive, prevGen
 			s.mu.Unlock()
 			s.event("новый список серверов не применён, оставлен прежний")
+			_ = s.applyXray() // вернуть и sing-box, и Xray к прежней конфигурации (sing-box мог уже остановиться)
 		}
 	}
 }

@@ -22,9 +22,10 @@ import (
 )
 
 type Settings struct {
-	mu   sync.Mutex
-	path string
-	d    SettingsData
+	mu    sync.Mutex
+	path  string
+	d     SettingsData
+	onErr func(error) // вызывается, если настройки не удалось записать на диск (например, нет места)
 }
 
 type SettingsData struct {
@@ -58,16 +59,29 @@ func loadSettings(dir string) *Settings {
 	return s
 }
 
-func (s *Settings) save() {
+func (s *Settings) save() error {
 	b, _ := json.MarshalIndent(s.d, "", "  ")
-	_ = writeFileAtomic(s.path, b)
+	return writeFileAtomic(s.path, b)
 }
 
+// update применяет изменение и сохраняет файл. Если записать не удалось, прежнее состояние остаётся
+// (иначе страница сообщила бы об успехе, а после перезапуска защита пропала бы).
 func (s *Settings) update(f func(*SettingsData)) {
 	s.mu.Lock()
+	old := s.d
+	old.Admins = append([]string{}, s.d.Admins...)
+	old.DoHOrder = append([]string{}, s.d.DoHOrder...)
+	old.Disabled = append([]string{}, s.d.Disabled...)
 	f(&s.d)
-	s.save()
+	err := s.save()
+	if err != nil {
+		s.d = old
+	}
+	hook := s.onErr
 	s.mu.Unlock()
+	if err != nil && hook != nil {
+		hook(err)
+	}
 }
 
 func (s *Settings) get() SettingsData {

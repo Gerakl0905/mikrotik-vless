@@ -20,6 +20,20 @@
 :put "1/4 скачиваю образ"
 /tool fetch check-certificate=yes url=($base . "/" . $img) dst-path=mikrotik-vless.tar
 :put "2/4 останавливаю и удаляю старый контейнер"
+# страховка на случай отключения питания между удалением старого и добавлением нового контейнера:
+# после загрузки роутера, если контейнера нет, откатываемся (задача убирается, как только новый контейнер добавлен)
+:do { /system scheduler remove [find name=zr-recover] } on-error={}
+:do { /system script remove [find name=zr-recover] } on-error={}
+/system script add name=zr-recover dont-require-permissions=yes source={
+  :delay 90s
+  :if ([:len [/container find name=mikrotik-vless]] = 0) do={
+    :log warning "mikrotik-vless: после перезагрузки контейнера нет — откатываю"
+    /tool fetch check-certificate=yes url="__ZR_BASE__/rollback.rsc" dst-path=zr-rollback.rsc
+    /import zr-rollback.rsc
+  }
+  /system scheduler remove [find name=zr-recover]
+}
+/system scheduler add name=zr-recover start-time=startup on-event="/system script run zr-recover"
 :local old [/container find name=mikrotik-vless]
 :if ([:len $old] > 0) do={ :do { /container stop $old } on-error={}; :delay 5s; /container remove $old; :delay 3s }
 :put "3/4 ставлю новый"
@@ -36,6 +50,8 @@
   /import zr-rollback.rsc
   :error "обновление не удалось, выполнен откат"
 }
+:do { /system scheduler remove [find name=zr-recover] } on-error={}
+:do { /system script remove [find name=zr-recover] } on-error={}
 :put "4/4 жду распаковку и запускаю"
 :local ok false
 :local i 0

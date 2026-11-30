@@ -174,6 +174,9 @@ func main() {
 	}
 	st := newState(c)
 	st.set = set
+	set.onErr = func(err error) {
+		st.event("настройки НЕ сохранены: %v (проверь свободное место)", err)
+	}
 	ros := newRos(c)
 	st.event("mikrotik-vless %s запущен", version)
 

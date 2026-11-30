@@ -82,3 +82,19 @@ func TestAutoUpdateOffByDefault(t *testing.T) {
 		t.Fatal("время по умолчанию 04:00")
 	}
 }
+
+func TestSettingsKeepOldStateWhenWriteFails(t *testing.T) {
+	dir := t.TempDir()
+	s := loadSettings(dir)
+	var got error
+	s.onErr = func(err error) { got = err }
+	s.update(func(d *SettingsData) { d.PingURL = "https://a.example/x" })
+	if got != nil || s.get().PingURL == "" {
+		t.Fatal("обычная запись должна проходить")
+	}
+	s.path = "/dev/null/x/settings.json" // записать туда нельзя даже от root
+	s.update(func(d *SettingsData) { d.PingURL = "https://b.example/y" })
+	if got == nil || s.get().PingURL != "https://a.example/x" {
+		t.Fatalf("при ошибке записи состояние должно остаться прежним: %v %q", got, s.get().PingURL)
+	}
+}

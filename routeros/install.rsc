@@ -39,7 +39,10 @@
 :local table "zr-tunnel"
 :if ([:len [/routing table find name=mik-tunnel]] > 0) do={ :set table "mik-tunnel" }
 
-:put "2/8 сеть контейнера ($veth, таблица $table)"
+:put "2/8 скачиваю образ (~22 МБ): сначала образ, потом любые изменения на роутере"
+/tool fetch check-certificate=yes url=($base . "/" . $img) dst-path=mikrotik-vless.tar
+
+:put "3/8 сеть контейнера ($veth, таблица $table)"
 :if ([:len [/interface veth find name=$veth]] = 0) do={
   :do { /interface veth add name=$veth address=172.17.0.2/24,fd17:0:0:1::2/64 gateway=172.17.0.1 gateway6=fd17:0:0:1::1 comment="mikrotik-vless" } on-error={
     /interface veth add name=$veth address=172.17.0.2/24 gateway=172.17.0.1 comment="mikrotik-vless"
@@ -58,12 +61,12 @@
 }
 /ip dns set allow-remote-requests=yes
 
-:put "3/8 пользователь zr для REST (пароль случайный, только из контейнера)"
+:put "4/8 пользователь zr для REST (пароль случайный, только из контейнера)"
 :local pass [:rndstr length=32 from="abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"]
 :if ([:len [/user group find name=zr]] = 0) do={ /user group add name=zr policy=read,write,api,rest-api,test,ftp,!sensitive } else={ /user group set [find name=zr] policy=read,write,api,rest-api,test,ftp,!sensitive }
 :if ([:len [/user find name=zr]] = 0) do={ /user add name=zr group=zr address=172.17.0.2/32 password=$pass } else={ /user set [find name=zr] group=zr address=172.17.0.2/32 password=$pass }
 
-:put "4/8 REST только из контейнера"
+:put "5/8 REST только из контейнера"
 :local wa [/ip service get www address]
 :if ([:len [/ip service find name=www disabled=yes]] > 0) do={ /ip service set www disabled=no address=172.17.0.2/32 } else={
   :do { :if (([:len $wa] > 0) && ([:find [:tostr $wa] "172.17.0."] = nil)) do={ /ip service set www address=($wa, "172.17.0.2/32") } } on-error={ :put "проверь: IP → Services → www должен пускать 172.17.0.2" }
@@ -78,7 +81,7 @@
 :local drop [/ip firewall filter find chain=input action=drop]
 :if ([:len $drop] > 0) do={ /ip firewall filter move [find comment="mikrotik-vless REST"] destination=[:pick $drop 0] }
 
-:put "5/8 настройки контейнера"
+:put "6/8 настройки контейнера"
 # меняем только свои ключи, остальные (если кто-то добавил) не трогаем
 :foreach k in={"ROS_USER";"ROS_PASS";"ZR_BASE";"TZ"} do={ /container envs remove [find list=zr key=$k] }
 /container envs add list=zr key=ROS_USER value=zr
@@ -86,9 +89,6 @@
 /container envs add list=zr key=ZR_BASE value=$base
 /container envs add list=zr key=TZ value="Europe/Moscow"
 :if ([:len [/container mounts find list=zr-data]] = 0) do={ /container mounts add list=zr-data src=/mikrotik-vless-data dst=/data }
-
-:put "6/8 скачиваю образ (~22 МБ)"
-/tool fetch check-certificate=yes url=($base . "/" . $img) dst-path=mikrotik-vless.tar
 
 :put "7/8 останавливаю V2rayMik, если есть (не удаляю)"
 :local v [/container find name=v2raymik]

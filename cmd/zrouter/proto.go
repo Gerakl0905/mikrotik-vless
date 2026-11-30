@@ -36,7 +36,9 @@ func badHost(h string) bool {
 var rawDeny = map[string]bool{"certificates": true, "certificatefile": true, "keyfile": true, "certificate_path": true,
 	"key_path": true, "dialerproxy": true, "sockopt": true, "proxysettings": true, "detour": true,
 	"downloadsettings": true, "bind_interface": true, "routing_mark": true, "interface": true, "fwmark": true,
-	"sendthrough": true, "inet4_bind_address": true, "inet6_bind_address": true, "domain_resolver": true}
+	"sendthrough": true, "inet4_bind_address": true, "inet6_bind_address": true, "domain_resolver": true,
+	// поля, из-за которых Xray/sing-box пишут или читают файлы контейнера (например, masterKeyLog дописывает ключи TLS в указанный путь)
+	"masterkeylog": true, "key_log_path": true, "keylogpath": true, "config_path": true}
 
 func scrubRaw(v any) any {
 	switch x := v.(type) {

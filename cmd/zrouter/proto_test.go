@@ -289,3 +289,16 @@ func TestScrubRawCaseAndHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestScrubRawDropsFileWriters(t *testing.T) {
+	in := map[string]any{"streamSettings": map[string]any{"tlsSettings": map[string]any{"serverName": "x", "masterKeyLog": "/data/settings.json", "MasterKeyLog": "/x"}}}
+	out := scrubRaw(in).(map[string]any)["streamSettings"].(map[string]any)["tlsSettings"].(map[string]any)
+	for k := range out {
+		if strings.EqualFold(k, "masterKeyLog") {
+			t.Fatalf("masterKeyLog не удалён: %v", out)
+		}
+	}
+	if out["serverName"] != "x" {
+		t.Fatal("обычные поля должны остаться")
+	}
+}
