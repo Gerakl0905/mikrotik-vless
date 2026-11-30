@@ -1,18 +1,27 @@
 package main
 
-// Exit speed test: 10 MB download through each exit (its probe inbound) and directly.
+// Exit speed test: 4-stream download (5 s after 1.5 s warm-up) through each exit (its probe inbound) and directly.
 // Once a day at night and on the button. The order does not change by itself — only by «упорядочить по скорости».
 
 import (
+	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const speedURL = "https://speed.cloudflare.com/__down?bytes=10000000"
+// Замер: speedStreams параллельных скачиваний, первые speedWarm не считаются (рукопожатия и разгон TCP),
+// потом speedWindow считаются байты. Так результат близок к тому, что видит браузер, и не зависит от задержки до сервера.
+var speedURL = "https://speed.cloudflare.com/__down?bytes=200000000"
+
+const (
+	speedStreams = 4
+	speedWarm    = 1500 * time.Millisecond
+	speedWindow  = 5 * time.Second
+)
 
 type speedState struct {
 	mu      sync.Mutex
@@ -24,21 +33,57 @@ type speedState struct {
 var speeds = &speedState{mbps: map[string]float64{}}
 
 func measure(c *http.Client) float64 {
+	var total atomic.Int64
 	start := time.Now()
-	resp, err := c.Get(speedURL)
-	if err != nil {
-		return 0
+	warmEnd, end := start.Add(speedWarm), start.Add(speedWarm+speedWindow)
+	var counted atomic.Int64 // байты, полученные после разгона
+	var wg sync.WaitGroup
+	var okStreams atomic.Int32
+	for k := 0; k < speedStreams; k++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithDeadline(context.Background(), end.Add(2*time.Second))
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, "GET", speedURL, nil)
+			if err != nil {
+				return
+			}
+			resp, err := c.Do(req)
+			if err != nil {
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != 200 {
+				return
+			}
+			okStreams.Add(1)
+			buf := make([]byte, 64<<10)
+			for {
+				n, err := resp.Body.Read(buf)
+				now := time.Now()
+				if n > 0 {
+					total.Add(int64(n))
+					if now.After(warmEnd) && now.Before(end) {
+						counted.Add(int64(n))
+					}
+				}
+				if err != nil || !now.Before(end) {
+					return
+				}
+			}
+		}()
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return 0
+	wg.Wait()
+	if okStreams.Load() == 0 || total.Load() < 1<<20 || time.Now().Before(end) {
+		// не набрали окно (файл кончился или оборвался) — честно считаем по всему времени
+		if total.Load() < 1<<20 {
+			return 0
+		}
+		sec := time.Since(start).Seconds()
+		return float64(total.Load()) * 8 / sec / 1e6
 	}
-	n, _ := io.Copy(io.Discard, io.LimitReader(resp.Body, 12<<20))
-	sec := time.Since(start).Seconds()
-	if n < 1<<20 || sec <= 0 {
-		return 0
-	}
-	return float64(n) * 8 / sec / 1e6
+	return float64(counted.Load()) * 8 / speedWindow.Seconds() / 1e6
 }
 
 func runSpeedTest(st *State) {
@@ -55,9 +100,9 @@ func runSpeedTest(st *State) {
 	nodes := append([]Node{}, st.nodes...)
 	st.mu.Unlock()
 	res := map[string]float64{}
-	res["direct"] = measure(&http.Client{Timeout: 40 * time.Second})
+	res["direct"] = measure(&http.Client{})
 	for i, n := range nodes {
-		res[n.addr()] = measure(proxyClient(probeBasePort+i, 40*time.Second))
+		res[n.addr()] = measure(proxyClient(probeBasePort+i, 0))
 	}
 	speeds.mu.Lock()
 	speeds.mbps, speeds.at = res, time.Now()

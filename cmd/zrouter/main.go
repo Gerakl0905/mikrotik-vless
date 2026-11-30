@@ -39,7 +39,7 @@ const page = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <table><tr><th>Выход</th><th>Статус</th><th>Задержка</th><th>Скорость</th><th></th></tr>
 {{range $i, $n := .Nodes}}<tr class="{{if eq .Name $.Active}}act{{end}}"><td>{{.Name}}{{if .LastErr}}<br><small class="bad">{{.LastErr}}</small>{{end}}</td>
 <td>{{if .OK}}<span class="ok">✓</span>{{else}}<span class="bad">✗</span>{{end}}</td>
-<td>{{if .OK}}{{.LatencyMs}} мс{{end}}</td><td>{{speed $.Speeds .Addr}}</td>
+<td>{{if .OK}}{{.LatencyMs}} мс{{end}}</td><td>{{if .OK}}{{speed $.Speeds .Addr}}{{end}}</td>
 <td style="white-space:nowrap"><form method="post" action="/exits" style="display:inline"><button name="up" value="{{.Addr}}" title="выше">↑</button><button name="down" value="{{.Addr}}" title="ниже">↓</button></form>
 {{if eq .Addr $.Pinned}}<small>выбран</small>{{else}}<form method="post" action="/select" style="display:inline"><button name="addr" value="{{.Addr}}">выбрать</button></form>{{end}}</td></tr>{{end}}
 <tr><td><small>напрямую (без VPN)</small></td><td></td><td></td><td>{{speed $.Speeds "direct"}}</td><td></td></tr></table>
@@ -49,7 +49,7 @@ const page = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <form method="post" action="/exits"><input type="hidden" name="use" value="1">
 {{range .AllNodes}}<label style="display:block;margin:3px 0"><input type="checkbox" name="on_{{.Addr}}" {{if .On}}checked{{end}}> {{.Name}} <small>{{.Addr}}{{if ne .Proto "vless"}} · {{.Proto}}{{end}}</small></label>{{end}}
 <button>сохранить</button> <small>выключенные не проверяются и не используются</small></form>{{end}}
-<p><small>{{if .SpeedAt}}Замер {{.SpeedAt}}{{if .SpeedRunning}} — идёт…{{end}}. {{else if .SpeedRunning}}Замер идёт (около минуты)… {{end}}Скорость — скачивание 10 МБ через каждый выход; замеряется раз в сутки ночью и по кнопке. Порядок сам не меняется.</small></p>
+<p><small>{{if .SpeedAt}}Замер {{.SpeedAt}}{{if .SpeedRunning}} — идёт…{{end}}. {{else if .SpeedRunning}}Замер идёт (около минуты)… {{end}}Скорость — скачивание в 4 потока около 5 секунд через каждый выход (как в браузере, без учёта рукопожатий); замеряется раз в сутки ночью и по кнопке. Это ёмкость канала в данный момент, а не гарантия: числа могут плавать на 20–30 %. Порядок сам не меняется.</small></p>
 {{end}}
 
 {{if eq .Tab "sites"}}
