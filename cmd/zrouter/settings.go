@@ -87,7 +87,7 @@ func clientMAC(st *State, ros *Ros, r *http.Request) string {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	st.mu.Lock()
 	for _, d := range st.devices {
-		if d.IP == ip {
+		if d.IP == ip && d.Active { // сохранённая, но неактивная аренда — не доказательство (адрес могли занять другим устройством)
 			st.mu.Unlock()
 			return d.MAC
 		}

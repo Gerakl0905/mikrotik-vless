@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -65,6 +67,24 @@ func fetchSubscription(c Config, client *http.Client) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := internalHost(req.URL.Hostname()); err != nil {
+		return nil, err
+	}
+	cc := *client
+	prev := cc.CheckRedirect
+	cc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if err := internalHost(r.URL.Hostname()); err != nil {
+			return err
+		}
+		if prev != nil {
+			return prev(r, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("too many redirects")
+		}
+		return nil
+	}
+	client = &cc
 	req.Header.Set("User-Agent", c.SubUA)
 	req.Header.Set("x-hwid", c.SubHWID)
 	req.Header.Set("x-device-os", "Linux")
@@ -243,4 +263,15 @@ func appendMissing(ordered, all []Node) []Node {
 		}
 	}
 	return ordered
+}
+
+// internalHost: ссылка подписки (и её перенаправления) не должна вести на сам контейнер или loopback.
+func internalHost(h string) error {
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return errors.New("адрес подписки указывает на этот же контейнер")
+	}
+	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()) {
+		return errors.New("адрес подписки указывает на этот же контейнер")
+	}
+	return nil
 }

@@ -26,7 +26,16 @@
 # IPv6 к контейнеру (ULA, наружу не видно) и адрес обновлений
 :do { /interface veth set [find name=$veth] address=172.17.0.2/24,fd17:0:0:1::2/64 gateway6=fd17:0:0:1::1 } on-error={ :put "veth: IPv6 адрес не задан" }
 :if ([:len [/container envs find key=ZR_BASE]] = 0) do={ /container envs add list=zr key=ZR_BASE value=$base }
-/container add file=mikrotik-vless.tar interface=$veth root-dir=mikrotik-vless envlist=zr mountlists=zr-data start-on-boot=yes logging=yes name=mikrotik-vless
+# старый контейнер уже удалён: если новый не добавился (битый образ, нет места) — сразу откатываемся, а не оставляем роутер без VPN
+:local added false
+:do { /container add file=mikrotik-vless.tar interface=$veth root-dir=mikrotik-vless envlist=zr mountlists=zr-data start-on-boot=yes logging=yes name=mikrotik-vless; :set added true } on-error={}
+:if (!$added) do={
+  :put "Не удалось добавить новый контейнер, откатываю на предыдущую версию"
+  :log warning "mikrotik-vless: обновление не добавилось — откатываю"
+  /tool fetch check-certificate=yes url=($base . "/rollback.rsc") dst-path=zr-rollback.rsc
+  /import zr-rollback.rsc
+  :error "обновление не удалось, выполнен откат"
+}
 :put "4/4 жду распаковку и запускаю"
 :local ok false
 :local i 0

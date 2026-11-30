@@ -107,6 +107,7 @@ func (s *State) setNodes(nodes []Node) {
 			newActive = i
 		}
 	}
+	prevNodes, prevHealth, prevActive, prevGen := s.nodes, s.health, s.active, s.gen
 	s.nodes, s.health, s.active = nodes, health, newActive
 	if !same {
 		s.gen++
@@ -118,11 +119,18 @@ func (s *State) setNodes(nodes []Node) {
 			names[i] = n.Name
 		}
 		s.event("nodes: %v", names)
-		s.applyXray()
+		if err := s.applyXray(); err != nil && len(prevNodes) > 0 {
+			// новый список не принят Xray (он продолжает работать по старому конфигу): возвращаем прежнее состояние,
+			// иначе порты проверок и выбор выхода сопоставятся с чужими серверами
+			s.mu.Lock()
+			s.nodes, s.health, s.active, s.gen = prevNodes, prevHealth, prevActive, prevGen
+			s.mu.Unlock()
+			s.event("новый список серверов не применён, оставлен прежний")
+		}
 	}
 }
 
-func (s *State) applyXray() {
+func (s *State) applyXray() error {
 	s.mu.Lock()
 	nodes := append([]Node(nil), s.nodes...)
 	active := s.active
@@ -147,6 +155,7 @@ func (s *State) applyXray() {
 	if err != nil {
 		s.event("xray apply: %v", err)
 	}
+	return err
 }
 
 func proxyClient(port int, timeout time.Duration) *http.Client {
