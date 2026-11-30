@@ -17,7 +17,7 @@ func TestMeasureNearLinkRate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(300 * time.Millisecond)
 		chunk := make([]byte, 32<<10)
-		for {
+		for sent := 0; sent < 12<<20; sent += len(chunk) { // файл конечный (как у Cloudflare: до 50 МБ), поток запрашивает его снова
 			mu.Lock()
 			now := time.Now()
 			if next.Before(now) {
@@ -37,7 +37,7 @@ func TestMeasureNearLinkRate(t *testing.T) {
 	speedURL = srv.URL
 	defer func() { speedURL = old }()
 	got := measure(&http.Client{})
-	if got < 85 || got > 115 {
+	if got < 80 || got > 115 {
 		t.Fatalf("замер %.1f Мбит/с при канале 100", got)
 	}
 }

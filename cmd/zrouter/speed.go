@@ -13,9 +13,10 @@ import (
 	"time"
 )
 
+// Cloudflare отвечает 403 на запросы от 100 МБ, поэтому каждый поток при необходимости повторяет запрос по 50 МБ.
 // Замер: speedStreams параллельных скачиваний, первые speedWarm не считаются (рукопожатия и разгон TCP),
 // потом speedWindow считаются байты. Так результат близок к тому, что видит браузер, и не зависит от задержки до сервера.
-var speedURL = "https://speed.cloudflare.com/__down?bytes=200000000"
+var speedURL = "https://speed.cloudflare.com/__down?bytes=50000000"
 
 const (
 	speedStreams = 4
@@ -45,32 +46,39 @@ func measure(c *http.Client) float64 {
 			defer wg.Done()
 			ctx, cancel := context.WithDeadline(context.Background(), end.Add(2*time.Second))
 			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, "GET", speedURL, nil)
-			if err != nil {
-				return
-			}
-			resp, err := c.Do(req)
-			if err != nil {
-				return
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != 200 {
-				return
-			}
-			okStreams.Add(1)
 			buf := make([]byte, 64<<10)
-			for {
-				n, err := resp.Body.Read(buf)
-				now := time.Now()
-				if n > 0 {
-					total.Add(int64(n))
-					if now.After(warmEnd) && now.Before(end) {
-						counted.Add(int64(n))
-					}
-				}
-				if err != nil || !now.Before(end) {
+			first := true
+			for time.Now().Before(end) {
+				req, err := http.NewRequestWithContext(ctx, "GET", speedURL, nil)
+				if err != nil {
 					return
 				}
+				resp, err := c.Do(req)
+				if err != nil {
+					return
+				}
+				if resp.StatusCode != 200 {
+					resp.Body.Close()
+					return
+				}
+				if first {
+					okStreams.Add(1)
+					first = false
+				}
+				for {
+					n, err := resp.Body.Read(buf)
+					now := time.Now()
+					if n > 0 {
+						total.Add(int64(n))
+						if now.After(warmEnd) && now.Before(end) {
+							counted.Add(int64(n))
+						}
+					}
+					if err != nil || !now.Before(end) {
+						break
+					}
+				}
+				resp.Body.Close()
 			}
 		}()
 	}
