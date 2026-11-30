@@ -12,7 +12,7 @@
 ## Установка
 
 1. Пакет `container`: System → Packages → Check For Updates → `container` → Download & Install (роутер перезагрузится).
-2. Разрешить контейнеры: `/system/device-mode/update container=yes` и в течение 5 минут нажать reset (или выключить-включить питание).
+2. Разрешить контейнеры: `/system/device-mode/update container=yes` и в течение 5 минут **коротко** нажать reset (не удерживай: долгое нажатие сбрасывает роутер) или выключить-включить питание. На CHR кнопки нет: выключи и включи виртуальную машину (обычная перезагрузка из RouterOS не подтверждает).
 3. Выполнить в терминале роутера:
    ```
    /tool fetch check-certificate=yes url="https://raw.githubusercontent.com/Gerakl0905/mikrotik-vless/dist/install.rsc"; /import install.rsc
@@ -26,12 +26,15 @@
 
 | Что видишь | Что делать |
 |---|---|
-| `failure: closing connection` или `couldn't resolve host` при скачивании | Нет интернета на роутере или раздача недоступна. Проверь `/ping 1.1.1.1`, потом `/tool fetch url="https://raw.githubusercontent.com" mode=https`. Если репозиторий ещё не публичный или не вышел первый выпуск, команда не сработает. |
+| `failure: closing connection` или `couldn't resolve host` при скачивании | Нет интернета на роутере или раздача недоступна. Проверь `/ping 1.1.1.1`, потом `/tool fetch url="https://raw.githubusercontent.com" mode=https`. Проверь, что в браузере открывается `https://raw.githubusercontent.com/Gerakl0905/mikrotik-vless/dist/VERSION`. |
 | «Нет пакета container» | Шаг 1: установи пакет `container` и перезагрузи роутер. |
-| «нужно включить device-mode container» | Шаг 2: `/system/device-mode/update container=yes` и нажми reset (или выключи-включи питание) в течение 5 минут. |
+| «нужно включить device-mode container» | Шаг 2: `/system/device-mode/update container=yes` и **коротко** нажми reset (не удерживай) либо выключи-включи питание в течение 5 минут; на CHR — выключи и включи виртуальную машину. |
 | «архитектура … не поддерживается» | Нужен arm64, arm (v7) или x86_64. Другие процессоры (например, mipsbe) не поддерживаются. |
 | «Внимание: свободно всего … МБ» | Не хватает места. Удали ненужное в Files или подключи флешку, потом повтори команду (она безопасна для повторного запуска). |
 | Страница `172.17.0.2:8080` не открывается | Подожди 1–2 минуты после «ГОТОВО» (контейнер распаковывается). Проверь `/container print`: статус должен быть `running`. Открывай страницу с устройства в домашней сети. |
+| `fetch` пишет ошибку сертификата или `certificate … not valid yet` | У роутера сбито время. Проверь `/system clock print` и NTP (`/system ntp client print`), потом повтори команду. |
+| Браузер сам открывает `https://172.17.0.2:8080` и пишет ошибку | Страница работает только по `http://`. Набери адрес целиком с `http://`. |
+| Сайты открываются мимо VPN в браузере или на телефоне | В браузере отключи «Безопасный DNS»/DoH, на Android — «Частный DNS»: они обходят DNS роутера. |
 | Установка остановилась посередине | Просто запусти команду из шага 3 ещё раз: скрипт безопасно повторяется. |
 
 Подробный лог контейнера: `/log print where topics~"container"`.

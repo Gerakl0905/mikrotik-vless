@@ -2,7 +2,7 @@
 
 **Контейнер для MikroTik: заблокированные сайты идут через VPN, остальное — напрямую. Для всех устройств дома, без программ на телефонах и приставках.**
 
-*English: a RouterOS 7 container that routes only blocked sites through your VPN (Xray + sing-box) and everything else directly, for every device on the LAN. Russian-speaking audience; documentation is in Russian.*
+*English: a RouterOS 7 container that routes only blocked sites through your VPN (Xray + hev-socks5-tunnel; sing-box — только в полном образе) and everything else directly, for every device on the LAN. Russian-speaking audience; documentation is in Russian.*
 
 > Статус: бета. Работает на hAP ax³ (arm64); установка проверялась также на CHR (x86). Используйте на свой риск и следите за [CHANGELOG](CHANGELOG.md).
 
@@ -64,7 +64,7 @@ flowchart LR
 
 Секретов в команде нет: ссылку подписки вводишь только на странице. Если что-то не получилось, установщик пишет по-русски, что именно не так и что сделать; подробности и откат: [docs/install.md](docs/install.md), инструкция для пользователя: [docs/guide-ru.md](docs/guide-ru.md).
 
-Раздача идёт из ветки `dist` (её собирает автоматическая сборка при выпуске версии), поэтому команда заработает, когда репозиторий станет публичным и выйдет первый выпуск.
+Раздача идёт из ветки `dist` (её собирает автоматическая сборка при выпуске версии). Актуальная версия записана в файле `VERSION` этой ветки.
 
 ## Безопасность простыми словами
 
