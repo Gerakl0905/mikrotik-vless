@@ -117,15 +117,6 @@ func TestPureShortErr(t *testing.T) {
 			}
 		})
 	}
-	// nil is not handled by shortErr: preserve its current panic contract.
-	t.Run("nil panics", func(t *testing.T) {
-		defer func() {
-			if recover() == nil {
-				t.Error("shortErr(nil) did not panic")
-			}
-		}()
-		shortErr(nil)
-	})
 }
 
 func TestPureParseA(t *testing.T) {
@@ -293,5 +284,11 @@ func TestPureEnvInt(t *testing.T) {
 				t.Errorf("envInt() = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestShortErrNil(t *testing.T) {
+	if got := shortErr(nil); got != "" {
+		t.Fatalf("shortErr(nil) = %q, want empty", got)
 	}
 }

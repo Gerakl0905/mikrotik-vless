@@ -199,6 +199,9 @@ func probeVPN(host string, timeout time.Duration) error {
 }
 
 func shortErr(err error) string {
+	if err == nil {
+		return ""
+	}
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "timeout") || strings.Contains(s, "deadline"):
