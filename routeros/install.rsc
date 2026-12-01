@@ -21,6 +21,12 @@
 :local fh [/system resource get free-hdd-space]
 :if ($fh < 73400320) do={
   :put ("Внимание: свободно всего " . ($fh / 1048576) . " МБ. Нужно примерно 70 МБ (образ ~21 МБ, распакованный контейнер и копия для отката). Если установка остановится из-за места, освободи место в Files или подключи флешку.")
+  :do {
+    :foreach d in=[/file find type=disk] do={
+      :local dn [/file get $d name]
+      :if ($dn != "flash") do={ :put ("В Files есть подключённый диск " . $dn . ". На внутреннем накопителе мало места; можно рассмотреть установку на этот диск вручную. Этот установщик автоматически диск не выбирает и путь установки не меняет.") }
+    }
+  } on-error={}
 }
 :local cm ""
 :do { :set cm [/system device-mode get container] } on-error={}
@@ -68,6 +74,8 @@
 
 :put "5/8 REST только из контейнера"
 :local wa [/ip service get www address]
+:local wp [/ip service get www port]
+:if ($wp != 80) do={ :put ("Сервис www (HTTP) использует порт " . $wp . ": учитываю его в правиле фаервола и настройках REST контейнера.") }
 :if ([:len [/ip service find name=www disabled=yes]] > 0) do={ /ip service set www disabled=no address=172.17.0.2/32 } else={
   :do { :if (([:len $wa] > 0) && ([:find [:tostr $wa] "172.17.0."] = nil)) do={ /ip service set www address=($wa, "172.17.0.2/32") } } on-error={ :put "проверь: IP → Services → www должен пускать 172.17.0.2" }
   :if ([:len $wa] = 0) do={ :put "Внимание: сервис www (HTTP) уже был включён без ограничения по адресам, он открыт всей локальной сети. Рекомендуется ограничить: IP → Services → www → Available From = 172.17.0.2/32 (и свои адреса, если ты открываешь WebFig)." }
@@ -76,14 +84,20 @@
 :local rif $veth
 :do { :set rif [/ip address get [find address="172.17.0.1/24"] interface] } on-error={}
 :if ([:len [/ip firewall filter find comment="mikrotik-vless REST"]] = 0) do={
-  /ip firewall filter add chain=input in-interface=$rif src-address=172.17.0.2 protocol=tcp dst-port=80 action=accept comment="mikrotik-vless REST"
-} else={ /ip firewall filter set [find comment="mikrotik-vless REST"] in-interface=$rif }
-:local drop [/ip firewall filter find chain=input action=drop]
-:if ([:len $drop] > 0) do={ /ip firewall filter move [find comment="mikrotik-vless REST"] destination=[:pick $drop 0] }
+  /ip firewall filter add chain=input in-interface=$rif src-address=172.17.0.2 protocol=tcp dst-port=$wp action=accept comment="mikrotik-vless REST"
+} else={ /ip firewall filter set [find comment="mikrotik-vless REST"] in-interface=$rif dst-port=$wp }
+# первое блокирующее правило в порядке input; без регулярных выражений для старых RouterOS 7
+:local block ""
+:foreach r in=[/ip firewall filter find chain=input] do={
+  :local a [/ip firewall filter get $r action]
+  :if (([:len $block] = 0) && (($a = "drop") || ($a = "reject"))) do={ :set block $r }
+}
+:if ([:len $block] > 0) do={ /ip firewall filter move [find comment="mikrotik-vless REST"] destination=$block }
 
 :put "6/8 настройки контейнера"
 # меняем только свои ключи, остальные (если кто-то добавил) не трогаем
-:foreach k in={"ROS_USER";"ROS_PASS";"ZR_BASE";"TZ"} do={ /container envs remove [find list=zr key=$k] }
+:foreach k in={"ROS_URL";"ROS_USER";"ROS_PASS";"ZR_BASE";"TZ"} do={ /container envs remove [find list=zr key=$k] }
+/container envs add list=zr key=ROS_URL value=("http://172.17.0.1:" . $wp)
 /container envs add list=zr key=ROS_USER value=zr
 /container envs add list=zr key=ROS_PASS value=$pass
 /container envs add list=zr key=ZR_BASE value=$base
