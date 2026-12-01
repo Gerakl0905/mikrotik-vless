@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,13 +130,17 @@ func (s subscriptionTransport) RoundTrip(req *http.Request) (*http.Response, err
 		}
 	}
 	tr.Proxy = http.ProxyURL(proxyURL)
-	if proxyURL == nil {
+	// только HTTP/1.1: транспорт одноразовый, пул HTTP/2 после ответа не закрывался бы
+	tr.ForceAttemptHTTP2 = false
+	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	if proxyURL == nil || (proxyURL.Scheme != "socks5" && proxyURL.Scheme != "socks5h") {
 		// Control получает уже разрешённый IP и проверяет его до connect (как для ping URL).
+		// Для прочих прокси (не SOCKS5) остаётся закрытым по умолчанию.
 		tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, Control: subscriptionControl}).DialContext
 		tr.DialTLS = nil
 		tr.DialTLSContext = nil
 	}
-	// Через прокси (SOCKS5 к узлу) имя разрешает и соединение открывает сам узел в своей сети, а не роутер:
+	// Через SOCKS5 к узлу имя разрешает и соединение открывает сам узел в своей сети, а не роутер:
 	// локально имя не резолвим (иначе подменённый DNS ломает запасной путь), литералы и редиректы проверяет internalHost.
 	return tr.RoundTrip(req)
 }
@@ -145,7 +150,6 @@ func subscriptionControl(_, addr string, _ syscall.RawConn) error {
 	if err != nil {
 		return err
 	}
-	// IPv6 zone не меняет принадлежность адреса к запрещённой сети.
 	h, _, _ = strings.Cut(h, "%")
 	ip := net.ParseIP(h)
 	if ip == nil {
@@ -322,15 +326,58 @@ func appendMissing(ordered, all []Node) []Node {
 // internalHost: ссылка подписки (и её перенаправления) не должна вести на сам контейнер или loopback.
 func internalHost(h string) error {
 	h = strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
+	// зона IPv6 (fe80::1%eth0) не меняет принадлежность адреса к запрещённой сети
+	h, _, _ = strings.Cut(h, "%")
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return errors.New("адрес подписки указывает на этот же контейнер")
 	}
 	if ip := net.ParseIP(h); ip != nil {
-		// loopback и сеть контейнера (172.17.0.1 — REST роутера, 172.17.0.2 — сам контейнер); остальная локальная сеть разрешена:
-		// подписка может лежать на домашнем сервере
-		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || containerNet.Contains(ip) {
+		if blockedIP(ip) {
 			return errors.New("адрес подписки указывает на этот же контейнер или роутер")
 		}
+	}
+	return nil
+}
+
+// blockedIP: loopback, сеть 0.0.0.0/8, multicast/broadcast, link-local и сеть контейнера (172.17.0.1 — REST роутера,
+// 172.17.0.2 — сам контейнер), в том числе в виде IPv4-совместимых/NAT64-адресов; остальная локальная сеть разрешена:
+// подписка может лежать на домашнем сервере.
+func blockedIP(ip net.IP) bool {
+	if v4 := embeddedV4(ip); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || containerNet.Contains(ip) {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil && (v4[0] == 0 || v4.Equal(net.IPv4bcast)) {
+		return true
+	}
+	return false
+}
+
+// embeddedV4 достаёт IPv4 из ::a.b.c.d и 64:ff9b::/96 (иначе nil).
+func embeddedV4(ip net.IP) net.IP {
+	if ip.To4() != nil || len(ip) != net.IPv6len {
+		return nil
+	}
+	zero := true
+	for _, b := range ip[:12] {
+		if b != 0 {
+			zero = false
+			break
+		}
+	}
+	nat64 := ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b
+	if nat64 {
+		for _, b := range ip[4:12] {
+			if b != 0 {
+				nat64 = false
+				break
+			}
+		}
+	}
+	if zero || nat64 {
+		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
 	}
 	return nil
 }

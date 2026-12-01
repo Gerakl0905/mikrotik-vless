@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/base64"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -123,6 +127,56 @@ func TestSubscriptionTransportBlocksLoopback(t *testing.T) {
 	}
 }
 
+// fakeSocks — минимальный SOCKS5-узел: принимает CONNECT и сам отвечает на HTTP-запрос редиректом на loopback.
+func fakeSocks(t *testing.T, location string, requests *atomic.Int32) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				hdr := make([]byte, 2)
+				if _, err := io.ReadFull(br, hdr); err != nil {
+					return
+				}
+				io.CopyN(io.Discard, br, int64(hdr[1]))
+				c.Write([]byte{5, 0})
+				req := make([]byte, 4)
+				if _, err := io.ReadFull(br, req); err != nil {
+					return
+				}
+				switch req[3] {
+				case 1:
+					io.CopyN(io.Discard, br, 6)
+				case 3:
+					n, _ := br.ReadByte()
+					io.CopyN(io.Discard, br, int64(n)+2)
+				case 4:
+					io.CopyN(io.Discard, br, 18)
+				}
+				c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+				r, err := http.ReadRequest(br)
+				if err != nil {
+					return
+				}
+				requests.Add(1)
+				_ = r.Body.Close()
+				fmt.Fprintf(c, "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", location)
+			}(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
 func TestFetchSubscriptionRedirectLoopback(t *testing.T) {
 	var hits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,27 +185,48 @@ func TestFetchSubscriptionRedirectLoopback(t *testing.T) {
 	}))
 	defer target.Close()
 	var redirects atomic.Int32
-	// Локальный прокси имитирует разрешённый сервер подписки без внешней сети.
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		redirects.Add(1)
-		http.Redirect(w, r, target.URL, http.StatusFound)
-	}))
-	defer proxy.Close()
-	proxyURL, err := url.Parse(proxy.URL)
+	// SOCKS5-узел имитирует разрешённый сервер подписки без внешней сети.
+	proxyURL, err := url.Parse("socks5://" + fakeSocks(t, target.URL, &redirects))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tr := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Timeout: time.Second, Transport: tr}
+	client := &http.Client{Timeout: 3 * time.Second, Transport: tr}
 	_, err = fetchSubscription(Config{SubURL: "http://192.0.2.1/sub"}, client)
 	if err == nil || !strings.Contains(err.Error(), "адрес подписки указывает") {
 		t.Fatalf("ожидался запрет редиректа, получено: %v", err)
 	}
 	if redirects.Load() != 1 || hits.Load() != 0 {
-		t.Fatalf("запросов к прокси: %d, к loopback: %d", redirects.Load(), hits.Load())
+		t.Fatalf("запросов к узлу: %d, к loopback: %d", redirects.Load(), hits.Load())
 	}
 	if client.Transport != tr || client.CheckRedirect != nil {
 		t.Fatal("fetchSubscription изменил исходный клиент")
+	}
+}
+
+func TestSubscriptionHTTPProxyFailsClosed(t *testing.T) {
+	// не-SOCKS5 прокси на loopback: соединение с ним проверяется как обычное и запрещается
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("запрос дошёл до loopback-прокси")
+	}))
+	defer proxy.Close()
+	pu, _ := url.Parse(proxy.URL)
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+	if _, err := fetchSubscription(Config{SubURL: "http://192.0.2.1/sub"}, client); err == nil {
+		t.Fatal("ожидалась ошибка")
+	}
+}
+
+func TestInternalHostExtraForms(t *testing.T) {
+	for _, h := range []string{"::1%25eth0", "fe80::1%eth0", "::127.0.0.1", "::ffff:172.17.0.1", "64:ff9b::7f00:1", "0.0.0.1", "255.255.255.255", "224.0.0.5", "ff01::1", "ff05::2", "[::1]", "LOCALHOST."} {
+		if err := internalHost(h); err == nil {
+			t.Errorf("%q должен быть запрещён", h)
+		}
+	}
+	for _, h := range []string{"192.168.1.10", "10.0.0.5", "8.8.8.8", "example.com", "2001:db8::1", "64:ff9b::808:808"} {
+		if err := internalHost(h); err != nil {
+			t.Errorf("%q должен быть разрешён: %v", h, err)
+		}
 	}
 }
