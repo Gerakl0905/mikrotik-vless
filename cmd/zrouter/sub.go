@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -71,6 +72,15 @@ func fetchSubscription(c Config, client *http.Client) ([]byte, error) {
 		return nil, err
 	}
 	cc := *client
+	base := http.DefaultTransport.(*http.Transport)
+	if client.Transport != nil {
+		var ok bool
+		base, ok = client.Transport.(*http.Transport)
+		if !ok {
+			return nil, errors.New("неподдерживаемый транспорт подписки")
+		}
+	}
+	cc.Transport = subscriptionTransport{base}
 	prev := cc.CheckRedirect
 	cc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		if err := internalHost(r.URL.Hostname()); err != nil {
@@ -98,6 +108,50 @@ func fetchSubscription(c Config, client *http.Client) ([]byte, error) {
 		return nil, fmt.Errorf("subscription HTTP %d", resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+}
+
+// subscriptionTransport проверяет адрес каждого соединения, в том числе после редиректа.
+// Отдельный транспорт не использует соединения, открытые клиентом без проверки.
+type subscriptionTransport struct {
+	base *http.Transport
+}
+
+func (s subscriptionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	tr := s.base.Clone()
+	tr.DisableKeepAlives = true
+	defer tr.CloseIdleConnections()
+	var proxyURL *url.URL
+	if tr.Proxy != nil {
+		var err error
+		proxyURL, err = tr.Proxy(req)
+		if err != nil {
+			return nil, err
+		}
+	}
+	tr.Proxy = http.ProxyURL(proxyURL)
+	if proxyURL == nil {
+		// Control получает уже разрешённый IP и проверяет его до connect (как для ping URL).
+		tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, Control: subscriptionControl}).DialContext
+		tr.DialTLS = nil
+		tr.DialTLSContext = nil
+	}
+	// Через прокси (SOCKS5 к узлу) имя разрешает и соединение открывает сам узел в своей сети, а не роутер:
+	// локально имя не резолвим (иначе подменённый DNS ломает запасной путь), литералы и редиректы проверяет internalHost.
+	return tr.RoundTrip(req)
+}
+
+func subscriptionControl(_, addr string, _ syscall.RawConn) error {
+	h, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	// IPv6 zone не меняет принадлежность адреса к запрещённой сети.
+	h, _, _ = strings.Cut(h, "%")
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return errors.New("не удалось определить IP адреса подписки")
+	}
+	return internalHost(ip.String())
 }
 
 // parseVless is kept for tests and old callers.
@@ -274,7 +328,7 @@ func internalHost(h string) error {
 	if ip := net.ParseIP(h); ip != nil {
 		// loopback и сеть контейнера (172.17.0.1 — REST роутера, 172.17.0.2 — сам контейнер); остальная локальная сеть разрешена:
 		// подписка может лежать на домашнем сервере
-		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || containerNet.Contains(ip) {
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || containerNet.Contains(ip) {
 			return errors.New("адрес подписки указывает на этот же контейнер или роутер")
 		}
 	}
