@@ -63,7 +63,7 @@
 
 :put "4/8 пользователь zr для REST (пароль случайный, только из контейнера)"
 :local pass [:rndstr length=32 from="abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"]
-:if ([:len [/user group find name=zr]] = 0) do={ /user group add name=zr policy=read,write,api,rest-api,test,ftp,!sensitive } else={ /user group set [find name=zr] policy=read,write,api,rest-api,test,ftp,!sensitive }
+:if ([:len [/user group find name=zr]] = 0) do={ /user group add name=zr policy=read,write,api,rest-api,test,!sensitive } else={ /user group set [find name=zr] policy=read,write,api,rest-api,test,!sensitive }
 :if ([:len [/user find name=zr]] = 0) do={ /user add name=zr group=zr address=172.17.0.2/32 password=$pass } else={ /user set [find name=zr] group=zr address=172.17.0.2/32 password=$pass }
 
 :put "5/8 REST только из контейнера"

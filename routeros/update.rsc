@@ -19,7 +19,7 @@
 :if ([:len [/interface veth find name=veth-mik]] > 0) do={ :set veth "veth-mik" }
 :do { /system scheduler remove [find name=zr-update] } on-error={}
 # права пользователю контейнера: планировщик обновлений (fetch/import)
-:do { /user group set [find name=zr] policy=read,write,api,rest-api,test,ftp,!sensitive } on-error={}
+:do { /user group set [find name=zr] policy=read,write,api,rest-api,test,!sensitive } on-error={}
 :put "1/4 скачиваю образ"
 /tool fetch check-certificate=yes url=($base . "/" . $img) dst-path=($pfx . "mikrotik-vless.tar")
 :put "2/4 останавливаю и удаляю старый контейнер"
